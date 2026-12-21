@@ -14,6 +14,19 @@ thinking tokens with no `thinking` param sent at all. Explicitly passing
 `thinking={"type": "disabled"}` (below) restores spec.md §5's "thinking disabled" and was
 confirmed live to bring thinking_tokens to 0.
 
+Since 2026-12-03 the value sent depends on the model id (`_THINKING_OFF`). `claude-sonnet-5-5`
+rejects `{"type": "disabled"}` with HTTP 400 and names its replacement in the error text: "To turn
+thinking off on this model, send thinking: {type: between_tools} instead of {type: disabled}. The
+model does not think before responding." Anthropic's migration notes say the same: `between_tools`
+is that model's lowest thinking setting -- no extended thinking; only the short notes the model
+writes between tool calls come back as thinking blocks, and this client sends no tools, so none
+can appear. spec.md §5's condition ("thinking disabled") is therefore unchanged in substance; what
+changed is the parameter name one model accepts for it. Found during the first bridge run
+(spec.md §4.3) on 2026-12-03: 5 calls in a row failed with that 400 and the breaker stopped the run
+at no cost. Every model not listed in `_THINKING_OFF` still gets `{"type": "disabled"}`, so
+`claude-sonnet-5` requests are byte-for-byte what they always were. `explicitly_set["thinking"]`
+records the type actually sent, so each run's `run.json` discloses which form it used.
+
 `explicitly_set` records every request-shaping knob, including the ones deliberately left at the
 API's own default (`stop_sequences`/`tools`: `None`) -- spec.md §5's "every other parameter sent
 explicitly" is about disclosing what was and wasn't overridden, not that every knob must be pinned
@@ -75,6 +88,17 @@ PRICES_USD_PER_MTOK = {"claude-sonnet-5": (Fraction(2), Fraction(10))}
 # opens it after this many failures in a row.
 BREAKER_CONSECUTIVE_ERRORS = 5
 
+# How "thinking off" is spelled per model id (module docstring). Exact ids only, no prefix
+# matching: a model not listed here gets the original `disabled`, and if that model rejects it the
+# breaker stops the run after 5 calls at no cost, which is the safe failure.
+_THINKING_OFF = {"claude-sonnet-5-5": {"type": "between_tools"}}
+_THINKING_OFF_DEFAULT = {"type": "disabled"}
+
+
+def thinking_param(model_id: str) -> dict:
+    """The `thinking` value that turns thinking off on `model_id`."""
+    return dict(_THINKING_OFF.get(model_id, _THINKING_OFF_DEFAULT))
+
 
 class CircuitOpen(RuntimeError):
     """Raised by AnthropicClient.complete() when the run should stop. Never raised for a single
@@ -122,12 +146,13 @@ class AnthropicClient:
             )
         self.subject_model_id = model_id
         self.model_family = model_family
+        self._thinking = thinking_param(model_id)
         self.explicitly_set = {
             "temperature": "not_client_controllable",  # removed from the API -- see module docstring
             "top_p": "not_client_controllable",
             "top_k": "not_client_controllable",
             "max_tokens": MAX_TOKENS,
-            "thinking": "disabled",
+            "thinking": self._thinking["type"],  # "disabled", or this model's spelling of it
             "system": None,
             "stop_sequences": None,
             "tools": None,
@@ -157,7 +182,7 @@ class AnthropicClient:
             message = self._client.messages.create(
                 model=self.subject_model_id,
                 max_tokens=MAX_TOKENS,
-                thinking={"type": "disabled"},
+                thinking=self._thinking,
                 messages=[{"role": "user", "content": prompt}],
             )
         except self._anthropic.APIError as e:
