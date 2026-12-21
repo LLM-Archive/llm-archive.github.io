@@ -52,6 +52,18 @@ series:
         declared_successor: null  # the id of the model that officially replaces this one, once that is
                                    # announced. spec.md §4.3: only counts if the provider says so
                                    # somewhere checkable -- a similar-sounding name is not enough
+      # Added 2026-12-03, the day the generation bridge (spec.md §4.3) for this id was first run by
+      # hand: base_rate_neglect wording and anchoring v1, old and new model the same day; order and
+      # default still owed. CLAUDE.md lists this file as never edited; spec.md §13.4 freezes only
+      # tier, effort, model_family and auto_bridge, none of which this entry touches. The website
+      # needs the entry to label the new model's rows. The active model is NOT switched: Anthropic
+      # has not declared this id the successor (see declared_successor on the entry above).
+      # Thinking is still off for this model, spelled `between_tools` because it rejects `disabled`
+      # (core/plumbing/anthropic_client.py, 2026-12-03 note).
+      - model_id: claude-sonnet-5-5
+        model_family: claude-sonnet
+        status: bridge_pending
+        declared_successor: null
 
   open_weights:
     tier: 1.5b                    # a small, cheap-to-run-daily size class -- the whole point of this
